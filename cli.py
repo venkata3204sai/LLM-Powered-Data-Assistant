@@ -8,6 +8,7 @@ import pandas as pd
 
 from data_assistant import config
 from data_assistant.pipeline import answer
+from data_assistant.sandbox import Sandbox
 
 RULE = "=" * 50
 
@@ -53,12 +54,13 @@ def main() -> None:
     df = config.load_dataframe()
     client = config.make_client()
     print_welcome(df)
-    while True:
-        question = input("\nWhat specific data are you looking for? (or 'q' to exit): ").strip()
-        if question.lower() == "q":
-            print("Goodbye!!!")
-            break
-        print_answer(answer(question, client=client, df=df))
+    with Sandbox(df) as sandbox:
+        while True:
+            question = input("\nWhat specific data are you looking for? (or 'q' to exit): ").strip()
+            if question.lower() == "q":
+                print("Goodbye!!!")
+                break
+            print_answer(answer(question, client=client, df=df, sandbox=sandbox))
 
 
 if __name__ == "__main__":

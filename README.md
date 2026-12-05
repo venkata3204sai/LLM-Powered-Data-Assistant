@@ -110,6 +110,10 @@ Includes:
 - No fuzzy matching or synonym handling
 - Large results are restricted (>10 rows)
 - Dependent on LLM accuracy
+- The sandbox for generated code (`data_assistant/sandbox.py`) is not an OS-level sandbox. It checks each
+  expression against an allow-list and runs it in a separate worker process with a 5-second timeout, but the
+  worker runs as the same user account and has no memory limit: a query that allocates a lot of memory before
+  the timeout can still exhaust RAM.
 
 ## Key Learnings
 - Prompt engineering is critical for structured outputs
