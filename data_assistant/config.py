@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 
 MODELS: list[str] = ["llama3.2", "gemma:7b"]
-COMPARE_MODEL: str = MODELS[0]
+SUMMARY_MODEL: str = MODELS[0]
 TEMPERATURE: float = 0
 SEED: int = 42
 OPTIONS: dict[str, Any] = {"temperature": TEMPERATURE, "seed": SEED}

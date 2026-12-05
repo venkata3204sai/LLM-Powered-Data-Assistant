@@ -27,10 +27,8 @@ class FakeClient:
         system = messages[0]["content"]
         if system.startswith("You are a data assistant"):
             content = self.code_by_model[model]
-        elif system.startswith("You are a data analyst"):
-            content = f"summary from {model}"
         else:
-            content = "comparison"
+            content = f"summary from {model}"
         return SimpleNamespace(message=SimpleNamespace(content=content))
 
 
@@ -55,7 +53,7 @@ def both(code: str) -> dict[str, str]:
     return {model: code for model in config.MODELS}
 
 
-def test_answer_runs_code_for_each_model_and_compares(df: pd.DataFrame, sandbox: Sandbox) -> None:
+def test_answer_runs_each_model_and_agrees(df: pd.DataFrame, sandbox: Sandbox) -> None:
     client = FakeClient(both("```python\ndf.nlargest(2, 'Followers gained')\n```"))
 
     out = pipeline.answer("top 2 by followers gained", client=client, df=df, sandbox=sandbox)
@@ -66,10 +64,23 @@ def test_answer_runs_code_for_each_model_and_compares(df: pd.DataFrame, sandbox:
         assert run["code"] == "df.nlargest(2, 'Followers gained')"
         assert run["error"] is None
         assert run["result"]["Channel"].tolist() == ["b", "c"]
-        assert run["summary"] == f"summary from {model}"
         assert run["timings"]["generate_ms"] >= 0
         assert run["timings"]["execute_ms"] >= 0
-    assert out["comparison"] == "comparison"
+    assert out["agreement"] is True
+    assert out["summary"] == f"summary from {config.SUMMARY_MODEL}"
+    assert out["summary_model"] == config.SUMMARY_MODEL
+    assert out["timings"]["summary_ms"] >= 0
+
+
+def test_same_answer_written_differently_agrees(df: pd.DataFrame, sandbox: Sandbox) -> None:
+    client = FakeClient({
+        config.MODELS[0]: "df.nlargest(2, 'Followers gained')",
+        config.MODELS[1]: "df.sort_values('Followers gained', ascending=False).head(2).reset_index(drop=True)",
+    })
+
+    out = pipeline.answer("top 2", client=client, df=df, sandbox=sandbox)
+
+    assert out["agreement"] is True
 
 
 def test_every_model_call_uses_temperature_zero_and_seed(df: pd.DataFrame, sandbox: Sandbox) -> None:
@@ -77,9 +88,20 @@ def test_every_model_call_uses_temperature_zero_and_seed(df: pd.DataFrame, sandb
 
     pipeline.answer("first row", client=client, df=df, sandbox=sandbox)
 
-    # 2 generations + 2 summaries + 1 comparison
-    assert len(client.calls) == 5
+    # 2 generations + 1 final summary; no LLM comparison any more
+    assert len(client.calls) == 3
     assert all(call["options"] == {"temperature": 0, "seed": 42} for call in client.calls)
+
+
+def test_disagreement_is_reported_without_a_summary(df: pd.DataFrame, sandbox: Sandbox) -> None:
+    client = FakeClient({config.MODELS[0]: "df.nlargest(1, 'Followers gained')",
+                         config.MODELS[1]: "df.nsmallest(1, 'Followers gained')"})
+
+    out = pipeline.answer("most popular", client=client, df=df, sandbox=sandbox)
+
+    assert out["agreement"] is False
+    assert out["summary"] is None
+    assert len(client.calls) == 2
 
 
 def test_scalar_and_series_results_become_dataframes(df: pd.DataFrame, sandbox: Sandbox) -> None:
@@ -93,7 +115,7 @@ def test_scalar_and_series_results_become_dataframes(df: pd.DataFrame, sandbox: 
     assert series.shape == (1, 3)
 
 
-def test_missing_column_is_reported_and_skips_comparison(df: pd.DataFrame, sandbox: Sandbox) -> None:
+def test_one_failure_summarises_the_other_result(df: pd.DataFrame, sandbox: Sandbox) -> None:
     client = FakeClient({config.MODELS[0]: "df['Money']", config.MODELS[1]: "df.head(1)"})
 
     out = pipeline.answer("who earns most", client=client, df=df, sandbox=sandbox)
@@ -101,9 +123,10 @@ def test_missing_column_is_reported_and_skips_comparison(df: pd.DataFrame, sandb
     bad = out["models"][config.MODELS[0]]
     assert bad["result"] is None
     assert "Money" in bad["error"] and "Available columns" in bad["error"]
-    assert bad["summary"] is None
-    assert out["models"][config.MODELS[1]]["summary"] is not None
-    assert out["comparison"] is None
+    assert out["agreement"] is None
+    assert out["summary"] == f"summary from {config.SUMMARY_MODEL}"
+    summary_prompt = client.calls[-1]["messages"][1]["content"]
+    assert "a" in summary_prompt and "Followers gained" in summary_prompt
 
 
 def test_model_error_text_is_reported_as_error(df: pd.DataFrame, sandbox: Sandbox) -> None:
@@ -112,7 +135,28 @@ def test_model_error_text_is_reported_as_error(df: pd.DataFrame, sandbox: Sandbo
     out = pipeline.answer("salary", client=client, df=df, sandbox=sandbox)
 
     assert all(run["error"] for run in out["models"].values())
-    assert out["comparison"] is None
+    assert all(run["declined"] for run in out["models"].values())
+    assert out["agreement"] is True  # both say the question cannot be answered
+    assert out["summary"] is None
+
+
+def test_decline_versus_answer_is_a_disagreement(df: pd.DataFrame, sandbox: Sandbox) -> None:
+    client = FakeClient({config.MODELS[0]: "df.nlargest(1, 'Followers gained')",
+                         config.MODELS[1]: "ERROR: Column not found"})
+
+    out = pipeline.answer("who earns most", client=client, df=df, sandbox=sandbox)
+
+    assert out["agreement"] is False
+    assert out["summary"] is None
+
+
+def test_crash_is_not_a_decline(df: pd.DataFrame, sandbox: Sandbox) -> None:
+    client = FakeClient(both("df['Money']"))
+
+    out = pipeline.answer("who earns most", client=client, df=df, sandbox=sandbox)
+
+    assert not any(run["declined"] for run in out["models"].values())
+    assert out["agreement"] is None
 
 
 def test_too_many_rows_stops_before_summaries(df: pd.DataFrame, sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,7 +166,8 @@ def test_too_many_rows_stops_before_summaries(df: pd.DataFrame, sandbox: Sandbox
     out = pipeline.answer("everything", client=client, df=df, sandbox=sandbox)
 
     assert out["too_many_rows"] is True
-    assert out["comparison"] is None
+    assert out["agreement"] is None
+    assert out["summary"] is None
     assert len(client.calls) == 1  # first model's generation only, as in the original script
 
 
@@ -166,7 +211,7 @@ def test_rejected_code_is_reported_without_running(df: pd.DataFrame, sandbox: Sa
     assert bad["result"] is None
     assert bad["error"].startswith("Rejected:")
     assert "to_csv" in bad["error"]
-    assert out["comparison"] is None
+    assert out["agreement"] is None
 
 
 def test_timeout_is_reported(df: pd.DataFrame) -> None:

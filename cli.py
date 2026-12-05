@@ -37,17 +37,24 @@ def print_model_run(model: str, run: dict[str, Any]) -> None:
         return
     print("\nRaw Data:")
     print(run["result"].to_string(index=False))
-    if run["summary"]:
-        print("\nSummary:", run["summary"])
+
+
+AGREEMENT_TEXT = {
+    True: "Both models returned the same result.",
+    False: "The models gave DIFFERENT answers: check both above before trusting either.",
+    None: "Only one model produced a result, so there is nothing to cross-check it against.",
+}
 
 
 def print_answer(out: dict[str, Any]) -> None:
     for model, run in out["models"].items():
         print_model_run(model, run)
-    if out["comparison"]:
-        print("\n" + "-" * 50)
-        print("\nComparison & Resolution:")
-        print(out["comparison"])
+    if out["too_many_rows"] or all(run["result"] is None for run in out["models"].values()):
+        return
+    print("\n" + "-" * 50)
+    print(AGREEMENT_TEXT[out["agreement"]])
+    if out["summary"]:
+        print("\nSummary:", out["summary"])
 
 
 def main() -> None:
