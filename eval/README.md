@@ -71,3 +71,16 @@ Fixed before any model was run (`data_assistant/evaluation.py`):
 - **Pair**: `agreed` uses the pipeline's own rule (executed results equal, or both declined; unknown if either
   failed). It is stricter than the scoring rules above, so two answers that are both scored correct can still
   disagree, e.g. a full row vs. only its `Channel` column.
+
+## Prompt versions
+
+Tuned on the dev set only. Each version's dev results are in `results/`.
+
+| Version | Change | Dev correct, `full` (llama3.2 / gemma:7b) |
+|---|---|---|
+| v1 | original prompt | 10/14 / 10/14 |
+| v2 | rules: value filters, parenthesised conditions, no bare idxmax/idxmin; comparison example | 11/14 / 10/14 |
+| v3 | value rule limited to channel names and languages; missing data means ERROR even if a similar column exists | 12/14 / 11/14 |
+
+v3 is frozen for the test run. On the one unanswerable dev question, llama3.2 declined with v1 but substitutes
+`Views gained` for donations with v2 and v3. The test set's 5 unanswerable questions measure this properly.
