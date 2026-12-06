@@ -45,13 +45,13 @@ Each run makes 3 setups × 2 models generations per question:
 | `pair` | both models' `full` outputs combined: an answer only when their executed results agree. No extra model calls |
 
 Output, in `results/`:
-- `<date>-<set>.jsonl`: one line per question × setup × model (and one `pair` line per question): `id, category,
+- `<date>-<set>-<prompt version>.jsonl`: one line per question × setup × model (and one `pair` line per question): `id, category,
   setup, model, model_digest, prompt_version, date, generated_code, validated, executed, declined, error, correct,
   agreed (pair only), gen_ms, exec_ms`. Lines are written as they finish, so an interrupted run keeps its progress.
-- `<date>-<set>-summary.md`: the metrics, with the command, commit (`-dirty` if tracked files had uncommitted
+- `<date>-<set>-<prompt version>-summary.md`: the metrics, with the command, commit (`-dirty` if tracked files had uncommitted
   changes), prompt version and model digests.
 
-An existing results file for the same date and set is not overwritten unless `--overwrite` is passed.
+An existing results file for the same date, set and prompt version is not overwritten unless `--overwrite` is passed.
 
 ## Scoring rules
 

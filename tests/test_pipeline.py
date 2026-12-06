@@ -195,6 +195,26 @@ def test_prompt_modes(df: pd.DataFrame, mode: str) -> None:
     assert ("EXAMPLES" in prompt) == (mode == "full")
 
 
+@pytest.mark.parametrize("mode", ["zero_shot", "schema", "full"])
+def test_v2_rules_are_in_every_mode_without_leaking_the_schema(df: pd.DataFrame, mode: str) -> None:
+    prompt = build_system_prompt(df, mode)  # type: ignore[arg-type]
+    assert "wrap each condition in parentheses" in prompt
+    assert "not an index label" in prompt
+    assert "are values, not column names" in prompt
+    if mode == "zero_shot":
+        assert "Channel" not in prompt  # the schema stays out of the baseline
+
+
+def test_comparison_example_only_in_full_prompt(df: pd.DataFrame) -> None:
+    example = "df[df['Channel'].isin(['pokimane', 'Myth'])].nlargest(1, 'Watch time(Minutes)')"
+    assert example in build_system_prompt(df, "full")
+    assert example not in build_system_prompt(df, "schema")
+
+
+def test_prompt_version_is_v2() -> None:
+    assert config.PROMPT_VERSION == "v2"
+
+
 def test_generate_code_passes_mode_prompt(df: pd.DataFrame) -> None:
     client = FakeClient(both("df.head()"))
     generate_code(client, config.MODELS[0], "q", df, mode="schema")

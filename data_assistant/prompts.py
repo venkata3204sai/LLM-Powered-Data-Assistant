@@ -17,14 +17,21 @@ _RULES = """STRICT RULES:
 - Assume the DataFrame is named df
 - The result must ALWAYS be a DataFrame with ALL columns
 - If ANY requested field is not exactly present in the dataset columns, return exactly: ERROR: Column not found
-- DO NOT guess, map, infer, or substitute similar columns under any condition"""
+- DO NOT guess, map, infer, or substitute similar columns under any condition
+- Names, languages and other words in the question that are values, not column names, are filters on rows:
+  use them in a condition instead of returning ERROR
+- When combining conditions with & or |, wrap each condition in parentheses: df[(condition 1) & (condition 2)]
+- Return rows of df, not an index label: never end the code with .idxmax() or .idxmin()"""
 
 _EXAMPLES = """EXAMPLES:
 Q: streamer with highest average viewers
 A: df[df['Average viewers'] == df['Average viewers'].max()]
 
 Q: top 5 streamers by followers gained
-A: df.nlargest(5, 'Followers gained')"""
+A: df.nlargest(5, 'Followers gained')
+
+Q: who has more watch time, pokimane or Myth
+A: df[df['Channel'].isin(['pokimane', 'Myth'])].nlargest(1, 'Watch time(Minutes)')"""
 
 _HEADER = "You are a data assistant that converts questions into pandas queries."
 _FOOTER = "Return ONLY the pandas code. Nothing else."

@@ -3,8 +3,8 @@
     python eval/run_eval.py                 # dev set (prompts may be tuned on it)
     python eval/run_eval.py --set test      # test set: run once, when the prompts are final
 
-Writes eval/results/<date>-<set>.jsonl (one line per question x setup x model) and
-eval/results/<date>-<set>-summary.md. Needs Ollama running with the models in config.MODELS.
+Writes eval/results/<date>-<set>-<prompt version>.jsonl (one line per question x setup x model) and
+eval/results/<date>-<set>-<prompt version>-summary.md. Needs Ollama running with the models in config.MODELS.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ RESULTS_DIR = ROOT / "eval" / "results"
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--set", choices=["dev", "test"], default="dev", dest="question_set")
-    parser.add_argument("--overwrite", action="store_true", help="replace today's results for this set")
+    parser.add_argument("--overwrite", action="store_true", help="replace today's results for this set and prompt version")
     return parser.parse_args(argv)
 
 
@@ -46,8 +46,9 @@ def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     args = parse_args(argv)
     today = date.today().isoformat()
-    out_path = RESULTS_DIR / f"{today}-{args.question_set}.jsonl"
-    summary_path = RESULTS_DIR / f"{today}-{args.question_set}-summary.md"
+    stem = f"{today}-{args.question_set}-{config.PROMPT_VERSION}"
+    out_path = RESULTS_DIR / f"{stem}.jsonl"
+    summary_path = RESULTS_DIR / f"{stem}-summary.md"
     if out_path.exists() and not args.overwrite:
         print(f"{out_path} already exists; pass --overwrite to replace it.")
         return 1
