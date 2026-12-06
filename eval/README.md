@@ -84,3 +84,17 @@ Tuned on the dev set only. Each version's dev results are in `results/`.
 
 v3 is frozen for the test run. On the one unanswerable dev question, llama3.2 declined with v1 but substitutes
 `Views gained` for donations with v2 and v3. The test set's 5 unanswerable questions measure this properly.
+
+## Test run
+
+Run once with prompt v3 at commit `15195a8`: `python eval/run_eval.py --set test`. All 300 generations finished,
+then the harness crashed while scoring the pair on t36: `compare.normalise` failed on a result whose index was
+named like its column (fixed in `f4e42b2`). The saved answers were re-scored without new model calls:
+`python eval/run_eval.py --set test --rescore eval/results/2026-12-06-test-v3.jsonl`. Every answer ran as in
+the original run, and no verdict that the original run had recorded changed.
+
+- `results/2026-12-06-test-v3.jsonl`: the original run (300 model lines, 35 of 50 pair lines)
+- `results/2026-12-06-test-v3-rescored.jsonl` and `-rescored-summary.md`: the complete scores, used for reporting
+
+One generation (t35, llama3.2, `schema`) took 425 s against 2–7 s for the rest, most likely a stall on the
+machine rather than the model. It is left in the data; it raises that row's mean generation time.
