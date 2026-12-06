@@ -18,8 +18,9 @@ _RULES = """STRICT RULES:
 - The result must ALWAYS be a DataFrame with ALL columns
 - If ANY requested field is not exactly present in the dataset columns, return exactly: ERROR: Column not found
 - DO NOT guess, map, infer, or substitute similar columns under any condition
-- Names, languages and other words in the question that are values, not column names, are filters on rows:
-  use them in a condition instead of returning ERROR
+- If the data needed to answer is not in a column, return ERROR, even if a similar column exists
+- A channel name or a language in the question is a value inside an existing column, not a missing column:
+  filter rows on it
 - When combining conditions with & or |, wrap each condition in parentheses: df[(condition 1) & (condition 2)]
 - Return rows of df, not an index label: never end the code with .idxmax() or .idxmin()"""
 

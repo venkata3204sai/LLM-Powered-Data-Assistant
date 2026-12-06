@@ -196,11 +196,13 @@ def test_prompt_modes(df: pd.DataFrame, mode: str) -> None:
 
 
 @pytest.mark.parametrize("mode", ["zero_shot", "schema", "full"])
-def test_v2_rules_are_in_every_mode_without_leaking_the_schema(df: pd.DataFrame, mode: str) -> None:
+def test_v3_rules_are_in_every_mode_without_leaking_the_schema(df: pd.DataFrame, mode: str) -> None:
     prompt = build_system_prompt(df, mode)  # type: ignore[arg-type]
     assert "wrap each condition in parentheses" in prompt
     assert "not an index label" in prompt
-    assert "are values, not column names" in prompt
+    assert "even if a similar column exists" in prompt
+    assert "a value inside an existing column" in prompt
+    assert "instead of returning ERROR" not in prompt  # v2 wording made llama answer unanswerable questions
     if mode == "zero_shot":
         assert "Channel" not in prompt  # the schema stays out of the baseline
 
@@ -211,8 +213,8 @@ def test_comparison_example_only_in_full_prompt(df: pd.DataFrame) -> None:
     assert example not in build_system_prompt(df, "schema")
 
 
-def test_prompt_version_is_v2() -> None:
-    assert config.PROMPT_VERSION == "v2"
+def test_prompt_version_is_v3() -> None:
+    assert config.PROMPT_VERSION == "v3"
 
 
 def test_generate_code_passes_mode_prompt(df: pd.DataFrame) -> None:
