@@ -62,21 +62,22 @@ def _failed(run: dict[str, Any]) -> bool:
     return bool(run["error"]) and not run["declined"]
 
 
-def _same_answer(a: dict[str, Any], b: dict[str, Any]) -> bool:
+def _same_answer(a: dict[str, Any], b: dict[str, Any], ordered: bool) -> bool:
     if a["declined"] or b["declined"]:
         return a["declined"] and b["declined"]
-    return results_equal(a["raw_result"], b["raw_result"], ordered=True)
+    return results_equal(a["raw_result"], b["raw_result"], ordered=ordered)
 
 
-def agreement(runs: list[dict[str, Any]]) -> bool | None:
+def agreement(runs: list[dict[str, Any]], ordered: bool = True) -> bool | None:
     """Whether every model gave the same answer: the same executed result, or all declined.
 
-    None when there are fewer than two models or any of them failed. Row order counts: there is no
-    question metadata here to say whether the question was about ranking.
+    None when there are fewer than two models or any of them failed. Row order counts by default,
+    since a live question has no metadata to say whether it is about ranking; the evaluation passes
+    each question's ``ordered`` flag.
     """
     if len(runs) < 2 or any(_failed(run) for run in runs):
         return None
-    return all(_same_answer(runs[0], run) for run in runs[1:])
+    return all(_same_answer(runs[0], run, ordered) for run in runs[1:])
 
 
 def answer_to_summarise(runs: list[dict[str, Any]], agreed: bool | None) -> pd.DataFrame | None:

@@ -20,3 +20,54 @@ Full digests (from `GET /api/tags`):
 | llama3.2 | latest | `sha256:a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72` |
 
 If `ollama pull` changes a digest, earlier results are not comparable with new ones.
+
+## Question sets
+
+- `data/dev.jsonl`: 15 questions. Prompts may be tuned on these.
+- `data/test.jsonl`: 50 questions. Run once, when the prompts are final.
+
+`python eval/check_questions.py` validates both files and runs every `expected_code` through the sandbox.
+
+## Running
+
+```bash
+python eval/run_eval.py              # dev set
+python eval/run_eval.py --set test   # test set
+```
+
+Each run makes 3 setups × 2 models generations per question:
+
+| Setup | Prompt |
+|---|---|
+| `zero_shot` | question + "df is a pandas DataFrame", no schema |
+| `schema` | + column names |
+| `full` | + sample row + few-shot examples (what the chatbot uses) |
+| `pair` | both models' `full` outputs combined: an answer only when their executed results agree. No extra model calls |
+
+Output, in `results/`:
+- `<date>-<set>.jsonl`: one line per question × setup × model (and one `pair` line per question): `id, category,
+  setup, model, model_digest, prompt_version, date, generated_code, validated, executed, declined, error, correct,
+  agreed (pair only), gen_ms, exec_ms`. Lines are written as they finish, so an interrupted run keeps its progress.
+- `<date>-<set>-summary.md`: the metrics, with the command, commit (`-dirty` if tracked files had uncommitted
+  changes), prompt version and model digests.
+
+An existing results file for the same date and set is not overwritten unless `--overwrite` is passed.
+
+## Scoring rules
+
+Fixed before any model was run (`data_assistant/evaluation.py`):
+
+- **Unanswerable** (`expected_code` is null): correct only if the model declines with `ERROR...`. Crashing on a
+  missing column does not count as declining.
+- **Answerable**: correct if the executed result matches the expected one under any of these rules:
+  1. the same data (`compare.results_equal`, using the question's `ordered` flag);
+  2. every expected column is present with the same values (extra columns are allowed);
+  3. one key column plus one value column on both sides, where only the value column's name differs
+     (e.g. `value_counts()` vs `groupby(...).count()`);
+  4. row-selection questions (the expected result is a DataFrame): the same `key_column` values (e.g. the same
+     streamers), in the same order if `ordered`. A single value or a single row counts.
+- **Validated** means the code passes the sandbox's allow-list. A decline is not code, so it is neither validated
+  nor executed; those rates are reported for answerable questions only.
+- **Pair**: `agreed` uses the pipeline's own rule (executed results equal, or both declined; unknown if either
+  failed). It is stricter than the scoring rules above, so two answers that are both scored correct can still
+  disagree, e.g. a full row vs. only its `Channel` column.
