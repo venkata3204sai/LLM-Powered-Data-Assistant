@@ -85,3 +85,16 @@ def test_mixed_type_column_can_be_compared_unordered() -> None:
 @pytest.mark.parametrize(("a", "b"), [(None, A), (A, None), (None, None)])
 def test_missing_result_is_never_equal(a: object, b: object) -> None:
     assert not results_equal(a, b)
+
+
+def test_index_named_like_a_column_does_not_crash() -> None:
+    # e.g. df['Partnered'].groupby(df['Partnered']).sum(): index and values are both named Partnered
+    s = pd.Series([1, 2], index=pd.Index([False, True], name="Partnered"), name="Partnered")
+    other = pd.Series([1, 3], index=pd.Index([False, True], name="Partnered"), name="Partnered")
+    assert results_equal(s, s.copy(), ordered=False)
+    assert not results_equal(s, other, ordered=False)
+
+
+def test_frame_with_index_named_like_a_column_does_not_crash() -> None:
+    frame = pd.DataFrame({"Partnered": [3, 4]}, index=pd.Index([False, True], name="Partnered"))
+    assert results_equal(frame, frame.copy())

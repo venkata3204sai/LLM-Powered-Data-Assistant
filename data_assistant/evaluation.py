@@ -24,7 +24,7 @@ import pandas as pd
 
 from data_assistant import config
 from data_assistant.compare import normalise, results_equal
-from data_assistant.pipeline import agreement, run_model
+from data_assistant.pipeline import agreement, execute, run_model
 from data_assistant.prompts import MODES
 from data_assistant.sandbox import Sandbox, ValidationError, validate
 
@@ -163,9 +163,21 @@ def pair_record(item: dict[str, Any], runs: dict[str, dict[str, Any]], digests: 
         "error": None,
         "correct": bool(agreed) and score(item, runs[models[0]], expected),
         "agreed": agreed,
-        "gen_ms": round(sum(run["timings"]["generate_ms"] for run in runs.values()), 1),
-        "exec_ms": round(sum(run["timings"]["execute_ms"] for run in runs.values()), 1),
+        # the sum of the per-model lines as recorded (rounded), so re-scoring reproduces it
+        "gen_ms": round(sum(round(run["timings"]["generate_ms"], 1) for run in runs.values()), 1),
+        "exec_ms": round(sum(round(run["timings"]["execute_ms"], 1) for run in runs.values()), 1),
     }
+
+
+def _expected_results(items: list[dict[str, Any]], sandbox: Sandbox) -> dict[str, Any]:
+    return {item["id"]: sandbox.run(item["expected_code"]) if item["expected_code"] else None for item in items}
+
+
+def _pair_records(items: list[dict[str, Any]], source_runs: dict[str, dict[str, dict[str, Any]]],
+                  digests: dict[str, str], expected: dict[str, Any], date: str) -> Iterator[dict[str, Any]]:
+    for item in items:
+        if len(source_runs[item["id"]]) >= 2:
+            yield pair_record(item, source_runs[item["id"]], digests, expected[item["id"]], date)
 
 
 def evaluate(client: Any, df: pd.DataFrame, items: list[dict[str, Any]], sandbox: Sandbox,
@@ -176,8 +188,7 @@ def evaluate(client: Any, df: pd.DataFrame, items: list[dict[str, Any]], sandbox
     Loops model-first so Ollama does not swap models between calls.
     """
     setups = list(setups)
-    expected = {item["id"]: sandbox.run(item["expected_code"]) if item["expected_code"] else None
-                for item in items}
+    expected = _expected_results(items, sandbox)
     source_runs: dict[str, dict[str, dict[str, Any]]] = {item["id"]: {} for item in items}
     for model in models:
         for setup in setups:
@@ -186,9 +197,37 @@ def evaluate(client: Any, df: pd.DataFrame, items: list[dict[str, Any]], sandbox
                 if setup == PAIR_SOURCE:
                     source_runs[item["id"]][model] = run
                 yield model_record(item, setup, model, digests[model], run, expected[item["id"]], date)
-    if PAIR_SOURCE in setups and len(models) >= 2:
-        for item in items:
-            yield pair_record(item, source_runs[item["id"]], digests, expected[item["id"]], date)
+    yield from _pair_records(items, source_runs, digests, expected, date)
+
+
+def rescore(saved: list[dict[str, Any]], items: list[dict[str, Any]], df: pd.DataFrame,
+            sandbox: Sandbox) -> list[dict[str, Any]]:
+    """Score saved per-model records again, without calling any model: re-run each generated_code in
+    the sandbox, rebuild the model and pair records, and keep the original timings.
+
+    For when scoring changes or a run stopped after generating. A record whose code now fails or
+    succeeds differently from the original run gets ``"rescore_mismatch": true``.
+    """
+    by_id = {item["id"]: item for item in items}
+    expected = _expected_results(items, sandbox)
+    source_runs: dict[str, dict[str, dict[str, Any]]] = {item["id"]: {} for item in items}
+    digests: dict[str, str] = {}
+    out = []
+    for old in saved:
+        item, code = by_id[old["id"]], old["generated_code"]
+        raw, error = execute(code, df, sandbox)
+        run = {"code": code, "raw_result": raw, "error": error, "declined": code.startswith("ERROR"),
+               "timings": {"generate_ms": old["gen_ms"], "execute_ms": old["exec_ms"]}}
+        record = model_record(item, old["setup"], old["model"], old["model_digest"], run,
+                              expected[item["id"]], old["date"])
+        if error != old["error"]:
+            record["rescore_mismatch"] = True
+        if old["setup"] == PAIR_SOURCE:
+            source_runs[item["id"]][old["model"]] = run
+        digests[old["model"]] = old["model_digest"]
+        out.append(record)
+    date = saved[0]["date"] if saved else ""
+    return out + list(_pair_records(items, source_runs, digests, expected, date))
 
 
 # --- summary ----------------------------------------------------------------------------------------
@@ -283,7 +322,7 @@ def _category_section(frame: pd.DataFrame) -> list[str]:
 
 
 def summarise(records: list[dict[str, Any]], meta: dict[str, str]) -> str:
-    """Markdown report of the metrics. ``meta`` holds set, date, commit and command."""
+    """Markdown report of the metrics. ``meta`` holds set, date, commit, command and an optional note."""
     frame = pd.DataFrame(records)
     models = frame[frame["setup"] != PAIR_SETUP]
     pairs = frame[frame["setup"] == PAIR_SETUP]
@@ -295,6 +334,7 @@ def summarise(records: list[dict[str, Any]], meta: dict[str, str]) -> str:
         f"- Commit: `{meta['commit']}`",
         f"- Prompt version: `{config.PROMPT_VERSION}`; temperature {config.TEMPERATURE}, seed {config.SEED}",
         f"- Questions: {frame['id'].nunique()}",
+        *([f"- {meta['note']}"] if meta.get("note") else []),
         *(f"- `{model}`: `{digest}`" for model, digest in digests),
         "",
     ]

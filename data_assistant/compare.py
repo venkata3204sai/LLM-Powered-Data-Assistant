@@ -22,6 +22,13 @@ def _has_named_index(frame: pd.DataFrame) -> bool:
     return any(name is not None for name in frame.index.names)
 
 
+def _rename_index_clashes(frame: pd.DataFrame) -> pd.DataFrame:
+    """An index level named like a column (e.g. ``s.groupby(s).sum()``) cannot become a column as is."""
+    columns = {str(c) for c in frame.columns}
+    names = [f"{n} (index)" if n is not None and str(n) in columns else n for n in frame.index.names]
+    return frame.rename_axis(index=names) if names != list(frame.index.names) else frame
+
+
 def normalise(result: Any, ordered: bool) -> pd.DataFrame:
     """Put a result in a canonical form so only real differences remain.
 
@@ -34,6 +41,7 @@ def normalise(result: Any, ordered: bool) -> pd.DataFrame:
         frame = result.to_frame(name=result.name if result.name is not None else "value")
     else:
         frame = to_frame(result)
+    frame = _rename_index_clashes(frame)
     frame = frame.reset_index(drop=not _has_named_index(frame))
     frame.columns = [str(c) for c in frame.columns]
     frame = frame[sorted(frame.columns)]

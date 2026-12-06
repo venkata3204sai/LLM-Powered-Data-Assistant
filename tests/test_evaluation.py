@@ -219,3 +219,30 @@ def test_summary_reports_each_metric(records: list[dict[str, Any]]) -> None:
     assert "coverage 2/3 (67%), accuracy 2/2 (100%)" in text
     assert "p95" in text
     assert "| top_k | 1 |" in text
+
+
+# --- re-scoring saved records -----------------------------------------------------------------------
+
+def test_rescore_reproduces_the_records_without_model_calls(records: list[dict[str, Any]], df: pd.DataFrame,
+                                                             sandbox: Sandbox) -> None:
+    saved = [r for r in records if r["setup"] != "pair"]
+
+    rescored = evaluation.rescore(saved, ITEMS, df, sandbox)
+
+    assert rescored == records  # same verdicts, same pair lines, timings kept from the run
+
+
+def test_rescore_marks_answers_that_no_longer_run_the_same(records: list[dict[str, Any]], df: pd.DataFrame,
+                                                         sandbox: Sandbox) -> None:
+    saved = [dict(r) for r in records if r["setup"] != "pair"]
+    saved[0]["error"] = "Timed out: query did not finish within 5s"
+
+    rescored = evaluation.rescore(saved, ITEMS, df, sandbox)
+
+    assert rescored[0]["rescore_mismatch"] is True
+    assert "rescore_mismatch" not in rescored[1]
+
+
+def test_summary_shows_an_optional_note(records: list[dict[str, Any]]) -> None:
+    meta = {"set": "dev", "date": "d", "commit": "c", "command": "x", "note": "Re-scored from run.jsonl"}
+    assert "- Re-scored from run.jsonl" in evaluation.summarise(records, meta)
