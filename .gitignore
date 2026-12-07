@@ -1,0 +1,12 @@
+# Local planning notes and Claude Code files
+docs/upgrade-plan.md
+CLAUDE.md
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.ipynb_checkpoints/
